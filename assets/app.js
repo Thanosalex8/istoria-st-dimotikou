@@ -20,7 +20,7 @@ const yearOf = s => { const m = String(s).match(/\d{3,4}/); return m ? +m[0] : 0
 const unitOf = n => BOOK.units.find(u => u.chapters.some(c => c.n === n));
 const metaOf = n => unitOf(n)?.chapters.find(c => c.n === n);
 const lab = n => metaOf(n)?.label || n;
-const isGreen = n => !!unitOf(n)?.green;
+const letterOf = n => unitOf(n)?.letter || '';
 
 /* ---------- πρόοδος ---------- */
 function load() {
@@ -78,8 +78,7 @@ async function boot() {
 }
 
 /* ---------- κομμάτια σελίδας ---------- */
-// πρώτα τα κεφάλαια του πράσινου βιβλίου
-const readyList = () => [...CH.keys()].sort((a, b) => isGreen(b) - isGreen(a) || a - b);
+const readyList = () => BOOK.units.flatMap(u => u.chapters.map(c => c.n)).filter(n => CH.has(n));
 const keywordsHtml = ks => `<dl class="words">${ks.map(k => `<div class="${k.test ? 't' : ''}"><dt>${k.test ? '⭐ ' : ''}${esc(k.a)}</dt><dd data-say>${rich(k.b)}</dd></div>`).join('')}</dl>`;
 const datesHtml = ds => `<ul class="dates">${ds.map(d => `<li class="${d.test ? 't' : ''}" data-say><span class="y">${d.test ? '⭐ ' : ''}${esc(d.a)}</span><span>${rich(d.b)}</span></li>`).join('')}</ul>`;
 const lineHtml = (ds, link) => `<ol class="line">${ds.map(d => `<li class="${d.test ? 't' : ''}${d.u ? ' u' + d.u : ''}"><span class="y">${d.test ? '⭐ ' : ''}${esc(d.a)}</span><br>${rich(d.b)}${link ? ` <a href="#/c/${d.n}">Κεφ. ${lab(d.n)} →</a>` : ''}</li>`).join('')}</ol>`;
@@ -166,18 +165,20 @@ window.addEventListener('pagehide', stopSpeech);
 
 /* ---------- σελίδες ---------- */
 function home() {
-  const mine = readyList().filter(isGreen), total = mine.length;
-  const read = mine.filter(n => store.read[n]).length;
-  const passed = mine.filter(n => store.quiz[n]?.passed).length;
+  const total = readyList().length;
+  const read = readyList().filter(n => store.read[n]).length;
+  const passed = readyList().filter(n => store.quiz[n]?.passed).length;
+  const testRead = BOOK.test.chapters.filter(n => store.read[n]).length;
   const pct = x => Math.round(100 * x / total);
   app.innerHTML = `<div class="hero u1"><div class="big">🧭📜⚓</div><h1>Η Ιστορία σαν παραμύθι (αλλά αληθινό!)</h1><p>Διάλεξε μια ενότητα και ξεκίνα το ταξίδι.</p></div>
   ${testBox()}
   <div class="row center"><a class="btn" href="#/review">📝 Επανάληψη για το τεστ</a></div>
   <section class="box progress" aria-labelledby="ph"><h2 id="ph">🌟 Η πρόοδός μου</h2>
-    <div>📖 Διάβασα <strong>${read}</strong> από ${total} κεφάλαια του τεστ<div class="bar"><i style="width:${pct(read)}%"></i></div></div>
+    <div>⭐ Για το τεστ: διάβασα <strong>${testRead}</strong> από ${BOOK.test.chapters.length} κεφάλαια<div class="bar"><i style="width:${Math.round(100 * testRead / BOOK.test.chapters.length)}%"></i></div></div>
+    <div>📖 Διάβασα <strong>${read}</strong> από ${total} κεφάλαια<div class="bar"><i style="width:${pct(read)}%"></i></div></div>
     <div>🏆 Πέρασα <strong>${passed}</strong> από ${total} κουίζ<div class="bar q2"><i style="width:${pct(passed)}%"></i></div></div></section>
-  <div class="units">${BOOK.units.map((u, k) => `${k === 1 ? '<h2>📘 Το άλλο βιβλίο (εκδ. Πεδίο)</h2>' : ''}<details class="unit u${u.id}" ${u.green ? 'open' : ''}>
-    <summary><span class="big">${u.emoji}</span><div><h2>${esc(u.title)}</h2><span class="sub">${u.green ? '' : `Ενότητα ${u.id} · `}${u.chapters.filter(c => store.read[c.n]).length}/${u.chapters.length} διαβασμένα</span></div></summary>
+  <div class="units">${BOOK.units.map(u => `<details class="unit u${u.id}" ${u.chapters.some(c => BOOK.test.chapters.includes(c.n)) ? 'open' : ''}>
+    <summary><span class="big">${u.emoji}</span><div><h2>${esc(u.title)}</h2><span class="sub">Ενότητα ${u.letter} · ${u.chapters.filter(c => store.read[c.n]).length}/${u.chapters.length} διαβασμένα</span></div></summary>
     <ul class="chap">${u.chapters.map(c => CH.has(c.n)
       ? `<li><a href="#/c/${c.n}"><span class="n">${lab(c.n)}</span><span>${esc(c.title)}</span><span class="st">${store.read[c.n] ? '<span title="Το διάβασα">📖</span>' : ''}${store.quiz[c.n]?.passed ? '<span title="Πέρασα το κουίζ">🏆</span>' : ''}</span></a></li>`
       : `<li><span class="soon"><span class="n">${lab(c.n)}</span><span>${esc(c.title)}</span><span class="st">⏳ σύντομα</span></span></li>`).join('')}</ul></details>`).join('')}</div>`;
@@ -186,11 +187,11 @@ function home() {
 function chapter(n) {
   const c = CH.get(n);
   if (!c) return notFound();
-  const list = readyList().filter(m => isGreen(m) === isGreen(n)), i = list.indexOf(n), prev = list[i - 1], next = list[i + 1];
+  const list = readyList(), i = list.indexOf(n), prev = list[i - 1], next = list[i + 1];
   const nav = (m, cls, label) => m ? `<a class="${cls}" href="#/c/${m}"><small>${label}</small>${lab(m)}. ${esc(metaOf(m).title)}</a>` : '';
   app.innerHTML = `<article class="u${c.unit}">
-    <div class="hero"><div class="big" aria-hidden="true">${c.emoji}</div><a class="tag" href="#/">${isGreen(n) ? '📗 Ενότητα Β' : `Ενότητα ${c.unit}`} · Κεφάλαιο ${lab(n)}</a>
-      <h1 data-say>${esc(c.title)}</h1><p class="note">⏱️ 5 λεπτά διάβασμα · ${isGreen(n) ? 'πράσινο βιβλίο' : `βιβλίο Πεδίου σελ. ${esc(c.pages)}`}</p></div>
+    <div class="hero"><div class="big" aria-hidden="true">${c.emoji}</div><a class="tag" href="#/">Ενότητα ${letterOf(n)} · Κεφάλαιο ${lab(n)}</a>
+      <h1 data-say>${esc(c.title)}</h1><p class="note">⏱️ 5 λεπτά διάβασμα</p></div>
     <p class="row center" style="margin-top:18px"><button type="button" class="btn" id="read-me">🔊 Διάβασέ μου</button></p>
     <p class="note" id="say-note" role="status" style="text-align:center">Πάτα τις λέξεις με τις τελίτσες για να δεις τι σημαίνουν.</p>
     <section class="box story">${c.story.map(p => `<p data-say>${rich(p)}</p>`).join('')}</section>
@@ -223,8 +224,8 @@ function review() {
   const list = readyList();
   let picks = (store.picks || BOOK.test.chapters).filter(n => CH.has(n));
   app.innerHTML = `<div class="hero u3"><div class="big">📝</div><h1>Επανάληψη για το τεστ</h1><p>Διάλεξε κεφάλαια. Θα βγουν όλα μαζί, και στο τέλος έχει κουίζ.</p></div>
-    <section class="box u3"><div class="row"><button type="button" class="btn alt" data-set="test">⭐ Τα κεφάλαια του τεστ</button><button type="button" class="btn alt" data-set="none">Κανένα</button></div>
-    <div class="picks">${list.map(n => `<label><input type="checkbox" value="${n}" ${picks.includes(n) ? 'checked' : ''}> <span>${isGreen(n) ? '📗' : '📘'} <strong>${lab(n)}.</strong> ${esc(CH.get(n).title)}</span></label>`).join('')}</div></section>
+    <section class="box u3"><div class="row"><button type="button" class="btn alt" data-set="test">⭐ Τα κεφάλαια του τεστ</button><button type="button" class="btn alt" data-set="all">Όλα</button><button type="button" class="btn alt" data-set="none">Κανένα</button></div>
+    <div class="picks">${list.map(n => `<label><input type="checkbox" value="${n}" ${picks.includes(n) ? 'checked' : ''}> <span><strong>${lab(n)}.</strong> ${esc(CH.get(n).title)}</span></label>`).join('')}</div></section>
     <div id="out"></div>`;
   const boxes = [...app.querySelectorAll('.picks input')];
   const render = () => {
@@ -250,7 +251,7 @@ function review() {
   };
   boxes.forEach(b => b.onchange = render);
   app.querySelectorAll('[data-set]').forEach(b => b.onclick = () => {
-    boxes.forEach(x => { x.checked = b.dataset.set === 'test' && BOOK.test.chapters.includes(+x.value); });
+    boxes.forEach(x => { x.checked = b.dataset.set === 'all' || (b.dataset.set === 'test' && BOOK.test.chapters.includes(+x.value)); });
     render();
   });
   render();
@@ -314,16 +315,11 @@ function search(q = '') {
 }
 
 function bookPage() {
-  app.innerHTML = `<div class="hero u1"><div class="big">📖</div><h1>Τα σχολικά βιβλία</h1><p>Ιστορία ΣΤ΄ Δημοτικού</p></div>
-    <section class="box u6"><h2>📗 Το πράσινο βιβλίο</h2><p><em>«Ιστορία του νεότερου και σύγχρονου κόσμου»</em> των Ι. Κολιόπουλου, Ι. Μιχαηλίδη, Α. Καλλιανιώτη, Χ. Μηνάογλου. Σε αυτό βασίζονται τα κεφάλαια Β1, Β3, Β5, Β6, Β8, Β9.</p>
-    <p class="row center"><a class="btn" href="http://ebooks.edu.gr/ebooks/v/html/8547/2188/Istoria_ST-Dimotikou_html-empl/index.html" target="_blank" rel="noopener">📗 Άνοιξέ το στο ebooks.edu.gr</a></p></section>
-    <h2>📘 Το άλλο βιβλίο</h2>
-    <section class="box u1"><p class="row center"><a class="btn" href="book/istoria-st-dimotikou.pdf" target="_blank" rel="noopener">📄 Άνοιξε το βιβλίο (PDF, 14 MB)</a></p>
-    <p><strong>Συγγραφική ομάδα:</strong> Νικόλαος Αναστασόπουλος, Δημήτριος Παπασταματίου, Μαρία Ευάγ. Γιαννακού, Ελένη Καραγιάννη, Μαρία Μπίμπα.</p>
-    <p><strong>Εκδότης:</strong> Εκδόσεις Πεδίο. Υπουργείο Παιδείας, Θρησκευμάτων και Αθλητισμού – Ινστιτούτο Εκπαιδευτικής Πολιτικής.</p>
-    <p><strong>Πηγή:</strong> <a href="https://ebooksdl.cti.gr/handle/20.500.14040/37954" target="_blank" rel="noopener">Ψηφιακή Βιβλιοθήκη Διδακτικών Βιβλίων «Μελίσπη»</a>. Το αρχείο δεν έχει αλλαχθεί.</p>
-    <p><strong>Άδεια:</strong> <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.el" target="_blank" rel="noopener">Creative Commons Αναφορά Δημιουργού – Μη Εμπορική Χρήση – Παρόμοια Διανομή 4.0</a>.</p></section>
-    <section class="box u1"><h2>Για αυτή τη σελίδα</h2><p>Τα κείμενα εδώ είναι διασκευή του βιβλίου με πιο απλά λόγια, για να διαβάζονται εύκολα. Προστέθηκαν ιστορίες, παραδείγματα, κουίζ, απλοί χάρτες και λίγες επιπλέον πληροφορίες. Διατίθενται με την ίδια άδεια (CC BY-NC-SA 4.0).</p><p>Οι ιστορίες που ξεκινούν με «Φαντάσου…» είναι φανταστικές. Μας βοηθούν να μπούμε στην εποχή.</p><p>Η πρόοδός σου αποθηκεύεται μόνο σε αυτή τη συσκευή.</p></section>`;
+  app.innerHTML = `<div class="hero u4"><div class="big">📗</div><h1>Το σχολικό βιβλίο</h1><p>«Ιστορία του νεότερου και σύγχρονου κόσμου», ΣΤ΄ Δημοτικού</p></div>
+    <section class="box u4"><p class="row center"><a class="btn" href="http://ebooks.edu.gr/ebooks/v/html/8547/2188/Istoria_ST-Dimotikou_html-empl/index.html" target="_blank" rel="noopener">📗 Άνοιξέ το στο ebooks.edu.gr</a></p>
+    <p><strong>Συγγραφείς:</strong> Ιωάννης Κολιόπουλος, Ιάκωβος Μιχαηλίδης, Αθανάσιος Καλλιανιώτης, Χαράλαμπος Μηνάογλου.</p></section>
+    <section class="box u4"><h2>Για αυτή τη σελίδα</h2><p>Τα κείμενα εδώ είναι σύντομη απόδοση του βιβλίου με πιο απλά λόγια, μαζί με ιστορίες, παραδείγματα, κουίζ και απλούς χάρτες. Δεν είναι επίσημη σελίδα του Υπουργείου.</p><p>Οι ιστορίες που ξεκινούν με «Φαντάσου…» είναι φανταστικές. Μας βοηθούν να μπούμε στην εποχή.</p><p>Η πρόοδός σου αποθηκεύεται μόνο σε αυτή τη συσκευή.</p></section>
+    <section class="box u1"><h2>📘 Το νέο βιβλίο (άλλο από το σχολικό σου)</h2><p>«Ιστορία ΣΤ΄ – Νεότεροι χρόνοι και σύγχρονη εποχή» (Αναστασόπουλος, Παπασταματίου, Γιαννακού, Καραγιάννη, Μπίμπα· ΙΕΠ, Εκδόσεις Πεδίο). <a href="book/istoria-st-dimotikou.pdf" target="_blank" rel="noopener">PDF (14 MB)</a> · <a href="https://ebooksdl.cti.gr/handle/20.500.14040/37954" target="_blank" rel="noopener">πηγή</a> · άδεια <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.el" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>. Το αρχείο δεν έχει αλλαχθεί.</p></section>`;
 }
 
 function notFound() {
